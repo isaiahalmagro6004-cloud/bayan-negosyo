@@ -1,0 +1,9 @@
+{
+  "name": "bayan-negosyo",
+  "version": "1.0.0",
+  "description": "Bayan Negosyo: Philippine Tycoon - a browser business game",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=16" },
+  "license": "MIT"
+}
