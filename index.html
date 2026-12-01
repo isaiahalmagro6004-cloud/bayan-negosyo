@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bayan Negosyo: Philippine Tycoon</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="phase0">
+
+<div id="start" class="screen">
+  <div class="panel start-card">
+    <h1>Bayan Negosyo</h1>
+    <p class="sub">Philippine Tycoon: grow a business, one barangay at a time.</p>
+    <label>Your name <input id="pname" value="Juan" maxlength="20"></label>
+    <label>Business <select id="biz"></select></label>
+    <label>City <select id="city"></select></label>
+    <label>Your story <select id="story">
+      <option value="kakanin">Sold kakanin after school at 12 (stronger neighborhood ties)</option>
+      <option value="ofw">OFW returning home (more capital, few local ties)</option>
+      <option value="grad">Business graduate (cheaper stock, better credit, no ties)</option></select></label>
+    <label>Difficulty <select id="diff">
+      <option value="easy">Easy: more cash, fewer crises</option>
+      <option value="normal" selected>Normal</option>
+      <option value="hard">Hard: tight cash, frequent crises</option></select></label>
+    <button id="go" class="btn primary" data-act="newgame">Open for business</button>
+    <div class="btnrow"><select id="slotsel"></select><button class="btn" data-act="loadgame">Continue saved game</button></div>
+    <div><h3>Top tycoons</h3><ol id="scores" class="scores"></ol></div>
+  </div>
+</div>
+
+<div id="game" class="hidden">
+  <header class="hud">
+    <div class="hud-item"><b id="h-cash"></b><span id="h-loan"></span></div>
+    <div class="hud-item"><div class="meter"><i id="repbar"></i></div><span id="h-tier"></span></div>
+    <div class="hud-item"><b id="h-date"></b><span id="h-season"></span></div>
+    <div class="hud-item"><b id="h-wx"></b><span id="h-fc"></span></div>
+    <div class="hud-item"><b id="h-stock"></b><span>Stock on hand</span></div>
+    <div class="hud-item"><b id="h-nw"></b><span id="h-ph"></span></div>
+  </header>
+  <div id="alerts"></div>
+  <nav class="tabs">
+    <button data-act="tab" data-t="map" class="on">Map</button>
+    <button data-act="tab" data-t="biz">Business</button>
+    <button data-act="tab" data-t="staff">Staff</button>
+    <button data-act="tab" data-t="bank">Bank</button>
+    <button data-act="tab" data-t="cal">Calendar</button>
+    <button data-act="tab" data-t="com">Community</button>
+  </nav>
+  <main>
+    <section id="v-map" class="view"><div id="mapbox"></div></section>
+    <section id="v-biz" class="view hidden panel">
+      <div id="bizhead"></div>
+      <label class="slider">Selling price: ₱<b id="pv"></b><input type="range" id="price" min="1" max="100" value="10"></label>
+      <div id="bizbody"></div>
+    </section>
+    <section id="v-staff" class="view hidden panel"><div id="staffbox"></div></section>
+    <section id="v-bank" class="view hidden panel"><div id="bankbox"></div></section>
+    <section id="v-cal" class="view hidden panel"><div id="calbox"></div></section>
+    <section id="v-com" class="view hidden panel"><div id="combox"></div></section>
+  </main>
+  <footer class="controls">
+    <button id="play" class="btn primary" data-act="play">▶ Play</button>
+    <select id="speed" aria-label="Game speed"><option value="900">Slow</option><option value="550" selected>Normal</option><option value="250">Fast</option></select>
+    <button class="btn" data-act="step">Next day</button>
+    <select id="saveslot" aria-label="Save slot"><option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option></select>
+    <button class="btn" data-act="save">Save</button>
+    <span id="msg" role="status"></span>
+  </footer>
+</div>
+
+<div id="modal" class="modal hidden"><div class="panel card"><h2 id="mt"></h2><p id="mx"></p><div id="mo"></div></div></div>
+
+<script>
+'use strict';
+/* ============================== helpers ============================== */
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const rnd = (a, b) => a + Math.random() * (b - a);
+const ri = (a, b) => Math.floor(rnd(a, b + 1));
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const peso = n => (n < 0 ? '−' : '') + '₱' + Math.abs(Math.round(n)).toLocaleString('en-US');
+const sg = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(Math.round(n));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const bar = v => `<div class="meter sm"><i style="width:${clamp(v, 0, 100)}%"></i></div>`;
+
+/* ============================== game data ============================== */
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const DOW = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const SLOTS = ['Morning','Noon','Afternoon','Evening','Night'];
+const PHN = ['🌅 Morning','☀️ Midday','🌇 Evening','🌙 Night'];
+const WXN = {sunny:'☀️ Sunny', cloudy:'⛅ Cloudy', rain:'🌧️ Rain', typhoon:'🌀 Typhoon'};
+
+const BIZ = {
+  sari:  {n:'Sari-Sari Store', e:'🏪', base:34, cost:12, price:18, perish:.04, cash:8000,  cap:120, crop:'coconut', w:[.2,.2,.2,.3,.1]},
+  carin: {n:'Carinderia',      e:'🍲', base:30, cost:28, price:48, perish:1,   cash:8000,  cap:80,  crop:'seafood', w:[.2,.4,.1,.25,.05]},
+  stall: {n:'Market Stall',    e:'🥭', base:38, cost:20, price:34, perish:.5,  cash:7000,  cap:100, crop:'mango',   w:[.35,.3,.2,.1,.05]},
+  bakery:{n:'Bakery',          e:'🍞', base:36, cost:9,  price:15, perish:1,   cash:8500,  cap:140, crop:'rice',    w:[.55,.15,.1,.18,.02]},
+  souv:  {n:'Souvenir Shop',   e:'🏺', base:16, cost:60, price:130,perish:0,   cash:9000,  cap:60,  tourist:1, imp:1, w:[.1,.3,.35,.2,.05]},
+  rice:  {n:'Rice Retailer',   e:'🌾', base:26, cost:46, price:58, perish:0,   cash:12000, cap:200, crop:'rice',    w:[.25,.2,.2,.3,.05]},
+  cafe:  {n:'Internet Cafe',   e:'💻', base:24, cost:8,  price:20, perish:0,   cash:10000, cap:120, power:1, imp:1,   w:[.1,.2,.35,.25,.1]}
+};
+const HARV = {
+  coconut:{n:'Coconut', m:[5,6,7]}, seafood:{n:'Seafood', m:[10,11,0,1]},
+  mango:{n:'Mango', m:[2,3,4]}, rice:{n:'Rice', m:[2,3,9,10]}
+};
+const CITY = {
+  cebu:  {n:'Cebu City', pi:1,    rm:1,   ti:.8,  peak:[11,0,1,2], pos:[62,56], d:[
+    {n:'Carbon Market', e:'🧺', wood:1, dm:1.15}, {n:'IT Park', e:'🏢', dm:1.1}, {n:'Mactan Island', e:'🏝️', dm:1}, {n:'Mountain Barangay', e:'⛰️', dm:.85}]},
+  manila:{n:'Manila',    pi:1.1,  rm:1.2, ti:.8,  peak:[11,0,3],   pos:[40,25], d:[
+    {n:'Quiapo', e:'⛪', wood:1, dm:1.2}, {n:'Binondo', e:'🏮', dm:1.15}, {n:'Divisoria', e:'🛍️', wood:1, dm:1.2}, {n:'Makati', e:'🏙️', dm:1.05}]},
+  davao: {n:'Davao',     pi:.95,  rm:.9,  ti:.7,  peak:[4,5,6],    pos:[78,86], d:[
+    {n:'City Center', e:'🏬', dm:1.05}, {n:'Fruit Market', e:'🍍', wood:1, dm:1.1}, {n:'Coastal Village', e:'🌊', dm:.9}, {n:'Farm Outskirts', e:'🌾', dm:.8}]},
+  baguio:{n:'Baguio',    pi:1,    rm:1,   ti:1.3, peak:[2,3,4,11], pos:[36,10], d:[
+    {n:'Session Road', e:'🛍️', dm:1.15}, {n:'Strawberry Farms', e:'🍓', dm:.9}, {n:'Burnham Park', e:'🌳', dm:1.05}, {n:'Public Market', e:'🧺', wood:1, dm:1.1}]},
+  boracay:{n:'Boracay',  pi:1.15, rm:1.3, ti:1.6, peak:[10,11,0,1,2,3,4], pos:[44,46], d:[
+    {n:'Station 1', e:'🏖️', dm:1.15}, {n:'Station 2', e:'🍹', dm:1.2}, {n:'Station 3', e:'🌅', dm:1}, {n:'Local Village', e:'🏘️', wood:1, dm:.8}]}
+};
+const FEST = [
+  {n:'Sinulog', e:'🎉', city:'cebu', m:0, a:12, b:19, mult:3, rent:1.8, txt:'Crowds ×3. Rent spikes and traffic delays deliveries.'},
+  {n:'Holy Week', e:'⛪', m:3, a:1, b:7, mult:.7, rent:1, txt:'City centers quiet. Pilgrim routes want water, snacks and candles.'},
+  {n:'Barangay Fiesta (May)', e:'🎊', m:4, a:1, b:30, fiesta:1, mult:2.4, rent:1.4, txt:'The fiesta rotates districts weekly. Be in the right barangay with stock ready.'},
+  {n:'Barangay Fiesta (June)', e:'🎊', m:5, a:1, b:30, fiesta:1, mult:2.4, rent:1.4, txt:'The fiesta keeps rotating. Stock must be ready BEFORE it arrives.'},
+  {n:'Christmas Season', e:'🎄', m:11, a:1, b:30, mult:1.8, rent:1.2, txt:'Highest sales of the year. Suppliers charge 30% more. Dec 24–25 customers go home early.'}
+];
+const SUP = [
+  {id:'jun',    n:'Mang Jun: reliable, pricier (1 day)', c:1.05, delay:1, late:.05},
+  {id:'nestor', n:'Nestor: cheap, sometimes late (1–3 days)', c:.9, delay:1, late:.35},
+  {id:'farm',   n:'Local farmer: fresh and cheap, irregular', c:.8, delay:2, late:.4, skip:.2, crop:1},
+  {id:'mkt',    n:'Market run: instant, +20%', c:1.2, delay:0, late:0}
+];
+const NPCS = [
+  ['👨‍👩‍👧‍👦','Neighbors (Aling Nena)','Spread the word. Above 70 they send customers your way.'],
+  ['🧓','Lola regulars','Loyal and patient, they bring their friends.'],
+  ['🚚','Suppliers (Mang Jun)','Above 70 you share a supplier and pay 5% less.'],
+  ['👮','Barangay Kagawad','Above 70 you get a rent break and early warnings.'],
+  ['🧑‍🏫','Market Inspector','Stay compliant to keep your good standing.'],
+  ['🧑‍🌾','Local farmers','Fresh produce when they feel like delivering.']
+];
+const STAFF_NAMES = ['Ana','Ben','Cora','Dodong','Elena','Fe','Gino','Hazel','Ismael','Joy','Kiko','Lita','Mario','Nena','Oscar','Perla'];
+const ROLES = {Cashier:{w:140, d:'Serves customers faster'}, Cook:{w:160, d:'Cuts waste by 25%'}, Rider:{w:150, d:'Deliveries arrive a day sooner'}};
+const ROADS = [['🛣️','Highway'],['🛤️','Barangay dirt road'],['🌊','Coastal road'],['⛰️','Mountain pass'],['⛴️','Ferry route']];
+const BUILDINGS = ['⛪ Church','🏛️ Barangay hall','🏢 Municipal hall','🏫 Public school','🛒 Wet market','🛍️ Tiangge','🏦 Bank','🏥 Hospital','🚓 Police','🚌 Jeepney terminal','⚓ Port','🏭 Warehouse','🏘️ Homes','🏖️ Beach resort','🌾 Rice fields'];
+const SHOUTS = ['Taho! Taho!','Pandesal, mainit pa!','Balut! Balut!','Isda, sariwa!','Ice candy!','Mais, mais!','Sorbetes!'];
+const DIFF = {easy:{cash:1.3, ev:.14}, normal:{cash:1, ev:.2}, hard:{cash:.8, ev:.28}};
+const STORY_TXT = {kakanin:'Neighbors remember the kid with the kakanin tray.', ofw:'You are new here, but you came home with savings.', grad:'You know your numbers, but nobody knows you yet.'};
+
+/* ============================== state ============================== */
+let S = null, timer = null, ph = 0, zoom = 'street', vc = 'cebu', tab = 'map';
+let curEv = null, curCtx = null, wasPlaying = false, mapSig = '', bpick = 'sari', toastT = null;
+
+const mon = () => Math.floor(((S.day - 1) % 360) / 30);
+const dom = () => ((S.day - 1) % 30) + 1;
+const dow = () => (S.day - 1) % 7;
+const cur = () => S.outlets[Math.min(S.cur, S.outlets.length - 1)];
+const label = o => `${BIZ[o.biz].e} ${BIZ[o.biz].n} (${CITY[o.city].d[o.dist].n}, ${CITY[o.city].n})`;
+const say = t => { S.news.unshift(`${MON[mon()]} ${dom()}: ${t}`); S.news = S.news.slice(0, 14); };
+const txt = (v, c) => typeof v === 'function' ? v(c) : v;
+const pickOutletId = () => pick(S.outlets).id;
+const add = (o, n) => { o.stock = Math.max(0, Math.round(o.stock + n)); };
+
+function dateAt(off) { const x = (S.day - 1 + off) % 360; return {m: Math.floor(x / 30), d: (x % 30) + 1}; }
+function festNow(city, off = 0) {
+  const {m, d} = dateAt(off);
+  return FEST.find(f => (!f.city || f.city === city) && f.m === m && d >= f.a && d <= f.b) || null;
+}
+function fiestaDist(off = 0) { return Math.floor((dateAt(off).d - 1) / 7) % 4; }
+function festMult(o, off = 0) {
+  const f = festNow(o.city, off);
+  if (!f) return {f: null, mult: 1, rent: 1};
+  if (f.fiesta) { const hit = fiestaDist(off) === o.dist; return {f, mult: hit ? f.mult : 1.1, rent: hit ? f.rent : 1}; }
+  return {f, mult: f.mult, rent: f.rent};
+}
+function harvest(biz, m) {
+  const k = BIZ[biz].crop;
+  return !k ? 1 : (HARV[k].m.includes(m) ? .65 : 1.2);
+}
+function unitCost(o) {
+  const b = BIZ[o.biz], c = CITY[o.city], m = mon();
+  let u = b.cost * c.pi * harvest(o.biz, m);
+  if (m === 11) u *= 1.3;
+  if (S.storm && S.storm.phase !== 'prep') u *= 1.25;
+  if (S.fuel > 0) u *= 1.15;
+  if (S.port > 0 && b.imp) u *= 1.35;
+  if (S.story === 'grad') u *= .9;
+  if (S.npc[2] > 70) u *= .95;
+  return Math.round(u * 10) / 10;
+}
+const refPrice = o => BIZ[o.biz].price * CITY[o.city].pi;
+function netWorth() {
+  let n = S.cash - S.loan;
+  S.outlets.forEach(o => { n += o.stock * unitCost(o) * .8 + 6000 + (o.gen ? 1500 : 0) + (o.solar ? 4000 : 0); });
+  return n;
+}
+function tier() { return S.rep < 15 ? 'Stranger' : S.rep < 35 ? 'Known' : S.rep < 60 ? 'Trusted' : S.rep < 85 ? 'Respected' : 'Community Icon'; }
+const loanRate = () => S.credit >= 700 ? .02 : S.credit >= 600 ? .03 : .05;
+const loanLimit = () => Math.max(0, Math.round((S.credit - 450) * 40));
+const expandCost = () => 12000 + 5000 * (S.outlets.length - 1);
+const wageFor = (role, skill) => Math.round(ROLES[role].w * (.8 + skill * .2));
+const stormActive = () => !!(S.storm && S.storm.phase === 'active');
+const crisis = () => (S.storm && S.storm.phase !== 'prep') || S.outlets.some(o => o.closed > 0) || S.cash < 1500;
+
+function mkOutlet(city, biz, dist, age) {
+  return {id: S.nid++, city, biz, dist, stock: 40, price: Math.round(BIZ[biz].price * CITY[city].pi),
+    ins: false, gen: false, solar: false, auto: false, staff: [], age, closed: 0, last: null, profit: 0};
+}
+function fixState() {
+  S.rep = clamp(S.rep, 0, 100); S.com = clamp(S.com, 0, 100);
+  S.credit = clamp(Math.round(S.credit), 300, 850); S.favor = Math.max(0, Math.round(S.favor));
+  S.npc = S.npc.map(v => clamp(v, 0, 100));
+  S.outlets.forEach(o => {
+    o.stock = Math.max(0, Math.round(o.stock));
+    o.price = clamp(Math.round(o.price), Math.ceil(BIZ[o.biz].cost * .8), Math.round(refPrice(o) * 2.5));
+    o.staff.forEach(s => { s.mood = clamp(s.mood, 0, 100); });
+  });
+}
+
+/* ============================== new game / load ============================== */
+function newGame() {
+  const biz = $('biz').value, city = $('city').value, st = $('story').value, df = $('diff').value;
+  S = {v: 3, name: ($('pname').value || 'Juan').trim().slice(0, 20), story: st, diff: df, day: 1,
+    cash: Math.round(BIZ[biz].cash * DIFF[df].cash) + (st === 'ofw' ? 4000 : 0),
+    rep: st === 'kakanin' ? 35 : st === 'ofw' ? 12 : 15, com: st === 'kakanin' ? 35 : st === 'ofw' ? 8 : 10,
+    favor: 0, credit: st === 'grad' ? 640 : 580, loan: 0, sup: 'jun', outlets: [], cur: 0, nid: 1,
+    orders: [], storm: null, bo: -1, wx: 'sunny', queue: [], news: [], npc: [50, 50, 50, 50, 50, 50],
+    disasters: 0, rebuilds: 0, comp: null, fuel: 0, port: 0, road: 0, done: false, lastNet: 0};
+  if (st === 'kakanin') S.npc[0] = 70;
+  if (st === 'ofw') S.npc = S.npc.map(v => v - 15);
+  S.outlets.push(mkOutlet(city, biz, ri(1, 3), 30));
+  S.news.push(`Welcome to ${CITY[city].n}, ${S.name}! ${STORY_TXT[st]}`);
+  start();
+}
+function start() {
+  $('start').classList.add('hidden'); $('game').classList.remove('hidden');
+  vc = cur().city; zoom = 'street'; tab = 'map'; mapSig = ''; ph = 0;
+  document.body.className = 'phase0';
+  switchTab('map'); renderAll();
+}
+
+/* ============================== weather & storms ============================== */
+function aftermath(st) {
+  if (st.sig < 2) return;
+  S.disasters++; S.rebuilds++;
+  S.outlets.forEach(o => {
+    const dmg = st.sig === 3 ? 5000 : 1200;
+    S.cash -= o.ins ? dmg * .4 : dmg;
+    if (st.sig === 3) o.closed = Math.max(o.closed, 2);
+    if (!o.gen && !o.solar && BIZ[o.biz].perish > .3) o.stock = Math.floor(o.stock * .4);
+  });
+  S.queue.push({e: 'relief', o: pickOutletId()});
+  say(`🛠️ Typhoon Signal ${st.sig} left damage. Repairs cost money; insurance helps.`);
+}
+function rollWeather() {
+  const m = mon(); let st = S.storm;
+  if (st) {
+    st.days--;
+    if (st.days <= 0) {
+      if (st.phase === 'prep') { st.phase = 'active'; st.days = st.sig === 1 ? 1 : 2; say(`🌀 Typhoon Signal ${st.sig} is here.`); }
+      else if (st.phase === 'active') { st.phase = 'after'; st.days = 3; aftermath(st); }
+      else { S.storm = null; st = null; say('☀️ The skies clear. The barangay starts cleaning up.'); }
+    }
+  } else if (m >= 5 && m <= 10 && Math.random() < .035) {
+    const r = Math.random();
+    st = S.storm = {phase: 'prep', days: 2, sig: r < .5 ? 1 : r < .82 ? 2 : 3};
+    S.queue.push({e: 'typhoon', o: pickOutletId()});
+    say(`⚠️ PAGASA warns of Typhoon Signal ${st.sig}. Prepare now.`);
+  }
+  const r = Math.random();
+  if (st && st.phase === 'active') S.wx = 'typhoon';
+  else if (st && st.phase === 'after') S.wx = 'rain';
+  else if (st && st.phase === 'prep') S.wx = 'cloudy';
+  else { const rain = (m >= 5 && m <= 10) ? .3 : .12; S.wx = r < rain ? 'rain' : r < rain + .25 ? 'cloudy' : 'sunny'; }
+  const stormy = st && st.phase === 'active' && st.sig >= 2;
+  S.bo = (stormy || Math.random() < .06) ? ri(0, 3) : -1;
+}
+
+/* ============================== daily simulation ============================== */
+function simOutlet(o) {
+  const b = BIZ[o.biz], c = CITY[o.city], m = mon(), dw = dow(), fm = festMult(o, 0), st = S.storm, n = S.outlets.length;
+  const dist = c.d[o.dist];
+  const rent = Math.round(200 * c.rm * fm.rent * (S.npc[3] > 70 ? .9 : 1));
+  const wages = o.staff.reduce((a, s) => a + s.wage, 0);
+  const fuel = (o.gen && (S.bo >= 0 || stormActive())) ? 60 : 0;
+  const exp = rent + wages + fuel;
+  const L = {sold: 0, demand: 0, spoil: 0, rev: 0, exp, net: -exp, slots: [0, 0, 0, 0, 0], note: ''};
+  o.age++;
+  const blocked = o.closed > 0 || (st && st.phase === 'active' && st.sig === 3);
+  if (o.closed > 0) { o.closed--; L.note = 'Closed for repairs'; }
+  else if (blocked) L.note = 'Closed for the typhoon';
+  if (!blocked) {
+    const healthy = o.staff.filter(s => s.sick <= 0);
+    let d = b.base * fm.mult * dist.dm * (.6 + S.rep / 90) * (dw >= 5 ? 1.25 : 1);
+    if (b.tourist || c.ti > 1) {
+      const peak = c.peak.includes(m);
+      d *= b.tourist ? (peak ? 1.6 * c.ti : .4) : (peak ? 1.1 : .95);
+    }
+    if (S.wx === 'rain') d *= .75; else if (S.wx === 'cloudy') d *= .95;
+    if (st) d *= st.phase === 'active' ? [.65, .2][st.sig - 1] : st.phase === 'after' ? .75 : 1.05;
+    if (o.age < 30) d *= .6 + o.age / 75;
+    if (S.npc[0] > 70) d *= 1.08;
+    if (S.com > 60) d *= 1.08;
+    if (S.comp) d *= 1 - S.comp.sev;
+    d *= Math.pow(refPrice(o) / o.price, 1.6) * rnd(.85, 1.15);
+    const cap = b.cap * (1 + healthy.reduce((a, s) => a + .2 * s.skill / 3, 0));
+    let total = 0, spoilExtra = 0;
+    const slotD = b.w.map((w, i) => {
+      let x = d * w;
+      if (m === 11 && dom() >= 24 && dom() <= 25 && i >= 3) x *= .3;
+      if (S.bo >= 0 && i >= S.bo && i < S.bo + 2 && !o.gen && !o.solar) {
+        if (b.power) x = 0; else if (b.perish > .3) { x *= .4; spoilExtra = .25; }
+      }
+      total += x; return x;
+    });
+    L.demand = Math.round(total);
+    L.sold = Math.max(0, Math.min(Math.floor(o.stock), L.demand, Math.floor(cap)));
+    slotD.forEach((x, i) => { L.slots[i] = total > 0 ? Math.round(x * L.sold / total) : 0; });
+    L.rev = L.sold * o.price;
+    o.stock -= L.sold;
+    if (stormActive() && st.sig >= 2 && b.perish > .3 && !o.gen && !o.solar) spoilExtra += .3;
+    const cooks = healthy.some(s => s.role === 'Cook') ? .75 : 1;
+    L.spoil = Math.floor(o.stock * Math.min(1, (b.perish + spoilExtra) * cooks));
+    o.stock -= L.spoil;
+    L.net = L.rev - exp;
+    if (L.demand > L.sold + 2) S.rep -= .15 / n; else if (L.sold > 0) S.rep += .12 / n;
+    if (fm.f && o.price > refPrice(o) * 1.35) { S.rep -= .8 / n; S.com -= .4 / n; if (Math.random() < .2) say('Neighbors grumble about festival price-gouging.'); }
+    if (fm.f && o.price <= refPrice(o)) S.com += .2 / n;
+    if (L.spoil > 8) S.rep -= .2 / n;
+    if (o.staff.length && o.staff.reduce((a, s) => a + s.mood, 0) / o.staff.length > 70) S.rep += .05 / n;
+  }
+  return L;
+}
+function processOrders() {
+  const blocked = stormActive() && S.storm.sig >= 2;
+  S.orders = S.orders.filter(r => {
+    if (r.arr > S.day) return true;
+    const o = S.outlets.find(x => x.id === r.o);
+    if (!o) return false;
+    if (blocked) { r.arr = S.day + 1; return true; }
+    if (r.skip) { S.cash += Math.round(r.cost * .5); say('The farmer never showed up. Half your money came back.'); }
+    else add(o, r.q);
+    return false;
+  });
+}
+function staffDaily() {
+  S.outlets.forEach(o => {
+    o.staff = o.staff.filter(s => {
+      s.days++;
+      if (s.sick > 0) s.sick--;
+      else if (Math.random() < (s.mood < 40 ? .05 : .015) && !S.queue.some(q => q.e === 'sick')) {
+        s.sick = ri(1, 3); S.queue.push({e: 'sick', o: o.id, s: s.id});
+      }
+      const fair = s.wage >= wageFor(s.role, s.skill);
+      s.mood = clamp(s.mood + (fair ? .4 : -1.2) + (S.cash > 1500 ? .1 : -.4), 0, 100);
+      if (s.mood < 8) { say(`${s.name} quit ${BIZ[o.biz].n} after feeling undervalued.`); S.rep -= 1; return false; }
+      return true;
+    });
+  });
+}
+function monthly() {
+  S.outlets.forEach(o => { if (o.ins) S.cash -= 300; });
+  if (S.loan > 0) {
+    S.loan = Math.round(S.loan * (1 + loanRate()));
+    const minp = Math.min(S.loan, Math.max(300, Math.round(S.loan * .1)));
+    if (S.cash >= minp) { S.cash -= minp; S.loan -= minp; S.credit += 4; say(`Paid ${peso(minp)} on your loan.`); }
+    else { S.credit -= 25; S.rep -= 2; say('Missed a loan payment! Your credit score fell.'); }
+  } else S.credit += 2;
+  S.outlets.forEach(o => o.staff.forEach(s => {
+    if (s.skill < 5 && Math.random() < .5 && !S.queue.some(q => q.e === 'raise')) { s.skill++; S.queue.push({e: 'raise', o: o.id, s: s.id}); }
+  }));
+}
+function hazards() {
+  S.outlets.forEach(o => {
+    if (CITY[o.city].d[o.dist].wood && o.closed === 0 && Math.random() < .0014 && !S.queue.some(q => q.e === 'fire')) S.queue.push({e: 'fire', o: o.id});
+  });
+  ['fuel', 'port', 'road'].forEach(k => { if (S[k] > 0) S[k]--; });
+  if (S.comp && --S.comp.days <= 0) { S.comp = null; say('The rival raised their prices again.'); }
+}
+function maybeEvent() {
+  if (S.day < 6 || S.queue.length > 1 || Math.random() > DIFF[S.diff].ev) return;
+  const pool = RANDOM.map(id => ({id, w: EV[id].w ? EV[id].w() : 1})).filter(x => x.w > 0);
+  if (!pool.length) return;
+  let t = pool.reduce((a, x) => a + x.w, 0) * Math.random(), ch = pool[0];
+  for (const x of pool) { t -= x.w; if (t <= 0) { ch = x; break; } }
+  S.queue.push({e: ch.id, o: pickOutletId()});
+}
+function dayEnd() {
+  if (!S || S.done) return;
+  processOrders();
+  S.outlets.forEach(o => {
+    if (o.auto && o.stock < 15) { const c = Math.round(20 * unitCost(o) * 1.2); if (S.cash >= c) { S.cash -= c; add(o, 20); } }
+  });
+  let tot = 0;
+  S.outlets.forEach(o => { const L = simOutlet(o); o.last = L; o.profit = L.net; S.cash += L.net; tot += L.net; });
+  S.lastNet = tot;
+  staffDaily();
+  if (dom() === 30) monthly();
+  hazards();
+  S.day++;
+  fixState();
+  if (S.day > 360 || S.cash < -4000) return finish();
+  rollWeather();
+  if (S.day % 30 === 0) saveGame(true);
+  maybeEvent();
+  renderAll();
+  showNext();
+}
+
+/* ============================== events (3 options, all with trade-offs) ============================== */
+const gain = (r, c, f) => { S.rep += r || 0; S.com += c || 0; S.favor += f || 0; };
+const pay = n => { S.cash -= n; };
+const EV = {
+  typhoon: {t: '⛈️ Typhoon approaching, stock will spoil',
+    x: c => `Signal ${S.storm ? S.storm.sig : 2} is coming for ${label(c.o)}. Power may fail and the stock may spoil.`,
+    o: [['Sell everything at half price', 'Quick cash and happy bargain hunters, but empty shelves after the storm.', c => { S.cash += c.o.stock * c.o.price * .5; c.o.stock = 0; gain(1); }],
+        ['Buy a generator (₱2,500)', 'Saves stock and keeps trading. Costs ₱60 of fuel on outage days.', c => { pay(2500); c.o.gen = true; gain(0, -1); }],
+        ['Donate goods to the barangay', 'No cash now, but a big reputation boost and neighbors who remember.', c => { add(c.o, -Math.floor(c.o.stock * .8)); gain(8, 14, 2); S.npc[3] += 10; }]]},
+  relief: {t: '🛠️ Storm aftermath: the barangay needs help',
+    x: 'Roofs are gone and families need food and water. Your shop is damaged too.',
+    o: [['Fund a relief drive (₱2,000)', 'Heavy on cash, the whole barangay will remember.', () => { pay(2000); gain(5, 10, 1); }],
+        ['Sell relief goods at cost', 'You lose margin and stock but keep prices fair.', c => { add(c.o, -20); gain(3, 6); }],
+        ['Focus on your own recovery', 'Protects cash. Neighbors notice who helped.', () => { gain(-1, -4); }]]},
+  supplier: {t: '🚚 Supplier is late and the festival starts tomorrow',
+    x: c => `${label(c.o)} is running low and the crowds arrive tomorrow.`,
+    o: [['Buy from a middleman', '30% more expensive, but you have stock now.', c => { pay(40 * unitCost(c.o) * 1.3); add(c.o, 40); }],
+        ['Close early and save money', 'Cash is safe. The disappointed crowd goes to a rival today.', () => { gain(-3, -2); }],
+        ['Send your own driver (₱500)', 'Risky roads. If it works you gain a direct supplier contact.', c => { pay(500); if (Math.random() < .6) { add(c.o, 50); S.npc[2] += 15; say('Your driver made it. Mang Jun trusts you more.'); } else { gain(-2); say('Your driver got stuck on the road.'); } }]],
+    w: () => S.outlets.some(o => festNow(o.city, 1) && !festNow(o.city, 0)) ? 2 : 0},
+  brownout: {t: '⚡ Brownout during the lunch rush',
+    x: c => `Customers are queuing at ${label(c.o)} and the fridge is warming.`,
+    o: [['Close the doors', 'Saves the food. Customers go elsewhere.', c => { gain(-2); c.o.stock = Math.floor(c.o.stock * .8); }],
+        ['Buy ice (₱600)', 'Stay open and keep things cold. A recurring cost.', () => { pay(600); gain(1); }],
+        ['Install solar (₱6,000)', 'Huge upfront cost. Permanent power and an Eco badge.', c => { pay(6000); c.o.solar = true; gain(4, 5); say('You earned the Eco-Business badge! ♻️'); }]]},
+  compet: {t: '🏷️ A competitor is undercutting your prices',
+    x: 'The stall across the street slashed their prices to win your regulars.',
+    init: () => { S.comp = {days: 25, sev: .18}; },
+    o: [['Match their price', 'Keep customers at near-zero margin. Hard to sustain.', c => { c.o.price = Math.max(Math.round(unitCost(c.o) * 1.05), c.o.price - 4); S.comp.sev = .05; S.comp.days = 10; }],
+        ['Improve quality and packaging (₱800)', 'Loyal customers stay. Price-shoppers leave.', c => { pay(800); gain(4); c.o.price = Math.round(c.o.price * 1.05); S.comp.sev = .1; }],
+        ['Run a meal + drink bundle', 'Lower profit per item, a bigger basket per customer.', () => { S.cash += 300; gain(1, 3); S.comp.sev = .08; S.comp.days = 15; }]]},
+  road: {t: '🛣️ Road blocked, fresh stock is stuck',
+    x: 'A landslide closed the highway and your delivery cannot get through.',
+    o: [['Express courier (₱1,200)', 'Fresh stock at 2–3× the cost.', c => { pay(1200); add(c.o, 40); }],
+        ['Buy locally', 'Slightly older stock. Regulars notice the quality drop.', c => { pay(30 * unitCost(c.o)); add(c.o, 30); gain(-1); }],
+        ['Wait two days', 'Preserves cash. Angry customers and delayed orders.', c => { gain(-3); c.o.stock = Math.floor(c.o.stock * .5); S.road = 2; }]]},
+  permit: {t: '🎪 The festival permit is expensive',
+    x: 'Your budget is tight and the festival is almost here.',
+    o: [['Pay in full (₱1,500)', 'Best spot and maximum sales. Your account is drained.', () => { pay(1500); gain(2); }],
+        ['Share a stall with a neighbor (₱700)', 'Split the cost and the sales. New friend.', () => { pay(700); gain(0, 6); S.npc[0] += 10; }],
+        ['Set up unofficially', 'No fee, but an inspection means a fine, a ban and a hit to your name.', c => { if (Math.random() < .5) { pay(2500); gain(-6, -2); S.npc[4] -= 15; c.o.closed = 2; say('The inspector fined you for having no permit.'); } else S.cash += 400; }]],
+    w: () => S.outlets.some(o => festNow(o.city, 2) && !festNow(o.city, 1)) ? 2 : 0},
+  inspect: {t: '🧑‍🏫 Market inspection today',
+    x: 'The inspector arrives to check permits and hygiene.',
+    o: [['Show everything and tidy up (₱300)', 'Good standing with the inspector.', () => { pay(300); S.npc[4] += 12; gain(2); }],
+        ['Offer a "pamasko"', 'It may work. If caught, a heavy fine and a closure.', c => { if (Math.random() < .4) { pay(2000); gain(-8, -3); c.o.closed = 2; } else { S.npc[4] -= 5; gain(-1); } }],
+        ['Close for an hour and clean (₱100)', 'Lose a little business. Keep their trust.', () => { pay(100); S.npc[4] += 5; }]]},
+  neighbor: {t: '🤝 A neighbor needs help',
+    x: "Aling Nena's roof is leaking and she asks if you can help.",
+    o: [['Lend stock and a hand', 'Costs stock. Pakikisama builds a favor you can call in later.', c => { add(c.o, -8); gain(3, 8, 1); S.npc[0] += 15; }],
+        ['Give a little cash (₱200)', 'Quick and clean. A smaller goodwill.', () => { pay(200); gain(0, 3); S.npc[0] += 4; }],
+        ['Politely decline', 'Keeps resources. People notice.', () => { gain(0, -3); S.npc[0] -= 8; }]],
+    w: () => S.com > 20 ? 1 : 0},
+  sick: {t: c => `🤒 ${c.s.name} is sick`,
+    x: c => `${c.s.name} (${c.s.role}) cannot work for ${c.s.sick} day(s).`,
+    o: [['Cover the shift yourself', 'Free, but service suffers while you run around.', c => { c.s.sick = Math.max(0, c.s.sick - 1); gain(-1); }],
+        ['Pay overtime to the others (₱250)', 'Keeps service good. Costs cash.', c => { pay(250); c.o.staff.forEach(s => { s.mood += 3; }); }],
+        ['Send them home with pay', 'Loyalty grows. Some customers wait longer.', c => { c.s.mood += 12; gain(0, 2); }]]},
+  raise: {t: c => `💼 ${c.s.name} asks for a raise`,
+    x: c => `${c.s.name} improved to skill ${c.s.skill} and asks for fair pay.`,
+    o: [['Grant the raise', 'Costs more every day. Loyal and happy staff.', c => { c.s.wage = wageFor(c.s.role, c.s.skill); c.s.mood += 20; }],
+        ['Refuse', 'Saves wages. They may quit if unhappy.', c => { c.s.mood -= 30; }],
+        ['Offer a one-time bonus (₱500)', 'A middle path. Mood improves but the wage stays.', c => { pay(500); c.s.mood += 12; }]]},
+  fuel: {t: '⛽ Fuel prices spike',
+    x: 'Deliveries and generators get costlier. Stock is pricier for two weeks.',
+    o: [['Absorb the cost', 'Prices stay fair. Thin margins for two weeks.', () => { S.fuel = 14; }],
+        ['Raise prices a little', 'Protects margin. Regulars grumble.', c => { c.o.price += 3; gain(-2, -1); S.fuel = 14; }],
+        ['Find an alternate supplier (₱400)', 'A shorter squeeze and a new contact.', () => { pay(400); S.npc[2] += 6; S.fuel = 7; }]],
+    w: () => S.fuel > 0 ? 0 : .6},
+  port: {t: '⚓ Port delays strand imported goods',
+    x: 'Imported stock is stuck at the port. Local suppliers only, at higher prices.',
+    o: [['Pay for air freight (₱1,500)', 'Stock arrives, a big bite from cash.', c => { pay(1500); add(S.outlets.find(x => BIZ[x.biz].imp) || c.o, 25); }],
+        ['Use local suppliers only', 'Imported goods cost 35% more for ten days.', () => { S.port = 10; }],
+        ['Ration your stock', 'Raise prices 10%. Customers understand mostly.', c => { const t = S.outlets.find(x => BIZ[x.biz].imp) || c.o; t.price = Math.round(t.price * 1.1); gain(-1); S.port = 10; }]],
+    w: () => S.port > 0 ? 0 : (S.outlets.some(o => BIZ[o.biz].imp) ? .8 : 0)},
+  fire: {t: c => `🔥 Fire near ${label(c.o)}`,
+    x: 'Old wooden buildings burn fast. Your shop is damaged.',
+    init: c => { c.o.stock = 0; },
+    o: [['Rebuild fast (₱6,000)', 'Reopen in a day. Expensive.', c => { pay(6000); c.o.closed = 1; fireFix(c.o); }],
+        ['Rebuild slowly (₱3,600)', 'Cheaper, but closed for four days.', c => { pay(3600); c.o.closed = 4; gain(-2); fireFix(c.o); }],
+        ['Ask the barangay for help', 'Spends a favor if you have one. Without one it is slow and costly.', c => { if (S.favor > 0) { S.favor--; pay(2400); c.o.closed = 3; gain(3, 6); } else { pay(4200); c.o.closed = 5; gain(-1); } fireFix(c.o); }]]}
+};
+function fireFix(o) { if (o.ins) { S.cash += 4800; say('Insurance paid out for the fire.'); } S.rebuilds++; }
+const RANDOM = ['supplier', 'brownout', 'compet', 'road', 'permit', 'inspect', 'neighbor', 'fuel', 'port'];
+EV.compet.w = () => S.comp ? 0 : 1;
+
+function showNext() {
+  if (curEv || !S || S.done) return;
+  while (S.queue.length) {
+    const q = S.queue.shift(), ev = EV[q.e];
+    if (!ev) continue;
+    const o = S.outlets.find(x => x.id === q.o) || S.outlets[0];
+    const s = q.s ? o.staff.find(x => x.id === q.s) : null;
+    if (q.s && !s) continue;
+    return showEvent(ev, {o, s});
+  }
+}
+function showEvent(ev, ctx) {
+  wasPlaying = !!timer; pause(); curEv = ev; curCtx = ctx;
+  if (ev.init) ev.init(ctx);
+  $('mt').textContent = txt(ev.t, ctx); $('mx').textContent = txt(ev.x, ctx);
+  $('mo').innerHTML = ev.o.map((o, i) => `<button class="btn opt" data-act="choose" data-i="${i}"><b>${esc(o[0])}</b><small>${esc(o[1])}</small></button>`).join('');
+  $('modal').classList.remove('hidden');
+}
+function choose(i) {
+  const ev = curEv, ctx = curCtx; if (!ev) return;
+  const b = {c: S.cash, r: S.rep, m: S.com};
+  ev.o[i][2](ctx); fixState();
+  say(`${ev.o[i][0]}`);
+  $('mx').textContent = 'Here is what that choice did:';
+  $('mo').innerHTML = `<p class="deltas"><span>💰 ${sg(S.cash - b.c)} ₱</span><span>⭐ ${sg(S.rep - b.r)} reputation</span><span>🤝 ${sg(S.com - b.m)} community</span></p><button class="btn primary" data-act="closeModal">Continue</button>`;
+  renderAll();
+}
+function closeModal() {
+  $('modal').classList.add('hidden'); curEv = null; curCtx = null;
+  if (S.done) return;
+  showNext();
+  if (!curEv && wasPlaying) play();
+}
+
+/* ============================== endings ============================== */
+function finish() {
+  pause(); S.done = true;
+  const nw = Math.round(netWorth()), cities = new Set(S.outlets.map(o => o.city)).size;
+  let e;
+  if (S.cash < -4000) e = ['💥 Business Closed', 'Debts piled up faster than sales. Every tycoon has a first chapter. Try again with steadier stock and savings.'];
+  else if (cities >= 5 || (nw >= 200000 && cities >= 3)) e = ['🏙️ Empire Builder', 'Your chain spans the islands and your net worth is unmatched. Efficient, but locals miss the old family shop.'];
+  else if (S.rep >= 75 && S.com >= 70) e = ['🌟 Community Hero', 'The barangay stands behind you in every crisis. They named a fiesta float after your shop.'];
+  else if (S.rebuilds >= 3) e = ['🛡️ Resilient Survivor', 'You rebuilt after every storm and fire. The community leans on you, and you never quit.'];
+  else if (nw >= 30000 && S.rep >= 40) e = ['🌱 Balanced Success', 'A comfortable life, loyal regulars and a business that is steady and respected.'];
+  else e = ['🌾 Still Standing', 'Not a tycoon yet, but you made it through a full year in business. Next year can be bigger.'];
+  const score = Math.max(0, nw) + Math.round(S.rep) * 100 + Math.round(S.com) * 100;
+  $('mt').textContent = e[0];
+  $('mx').textContent = `${e[1]} Net worth ${peso(nw)}, reputation ${Math.round(S.rep)}, community ${Math.round(S.com)}, shops ${S.outlets.length} in ${cities} city(ies), storms and fires rebuilt ${S.rebuilds}. Score ${score.toLocaleString('en-US')}.`;
+  $('mo').innerHTML = '<button class="btn primary" data-act="restart">Play again</button>';
+  $('modal').classList.remove('hidden');
+  api('/api/score', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: S.name, ending: e[0], business: BIZ[S.outlets[0].biz].n, score, networth: nw, rep: S.rep, com: S.com})}).catch(() => {});
+}
+
+/* ============================== rendering ============================== */
+function renderAll() { if (!S) return; fixState(); renderHUD(); renderAlerts(); renderView(); }
+function renderHUD() {
+  const f = S.outlets.map(o => festNow(o.city, 0)).find(Boolean), st = S.storm, m = mon();
+  $('h-cash').textContent = peso(S.cash);
+  $('h-loan').textContent = S.loan > 0 ? 'Loan ' + peso(S.loan) : 'No loan';
+  $('repbar').style.width = S.rep + '%'; $('h-tier').textContent = '⭐ ' + tier();
+  $('h-date').textContent = `${DOW[dow()]}, ${MON[m]} ${dom()}`;
+  $('h-season').textContent = f ? f.e + ' ' + f.n : (m >= 5 && m <= 10 ? '🌀 Typhoon season' : '☀️ Dry season');
+  $('h-wx').textContent = WXN[S.wx];
+  $('h-fc').textContent = st ? (st.phase === 'prep' ? `Signal ${st.sig} in ${st.days} day(s)` : st.phase === 'active' ? `Signal ${st.sig} now` : 'Recovery') : (m >= 5 && m <= 10 ? 'Storms possible' : 'Fair skies');
+  $('h-stock').textContent = S.outlets.reduce((a, o) => a + o.stock, 0);
+  $('h-nw').textContent = peso(netWorth()); $('h-ph').textContent = PHN[ph] + ' · Net worth';
+  document.body.classList.toggle('stormy', S.wx === 'rain' || S.wx === 'typhoon');
+  document.body.classList.toggle('fest', !!f);
+}
+function renderAlerts() {
+  const a = [], st = S.storm;
+  if (st) a.push(st.phase === 'prep' ? `🌀 Typhoon Signal ${st.sig} arrives in ${st.days} day(s). Prepare stock and power.`
+    : st.phase === 'active' ? `🌀 Typhoon Signal ${st.sig} now${st.sig >= 2 ? ': deliveries cancelled' : ''}${st.sig === 3 ? ', shops closed' : ''}.`
+    : `🛠️ Typhoon aftermath: ${st.days} day(s) of recovery.`);
+  [...new Set(S.outlets.map(o => o.city))].forEach(city => {
+    const f = festNow(city, 0);
+    if (f) a.push(`${f.e} ${f.n} is on in ${CITY[city].n}.`);
+    else for (let off = 1; off <= 10; off++) { const g = festNow(city, off); if (g) { a.push(`⚠️ ${g.n} starts in ${off} day(s) in ${CITY[city].n}. Stock up!`); break; } }
+  });
+  S.outlets.forEach(o => {
+    const f = festNow(o.city, 0);
+    if (f && f.fiesta && fiestaDist() === o.dist) a.push(`🎊 Fiesta is in ${CITY[o.city].d[o.dist].n} this week. Your shop is in the right barangay!`);
+    if (o.stock < 12 && o.closed === 0) a.push(`📦 ${label(o)} is low on stock.`);
+    if (o.closed > 0) a.push(`🔧 ${label(o)} is closed for ${o.closed} more day(s).`);
+  });
+  if (S.bo >= 0) a.push(`⚡ Brownout from the ${SLOTS[S.bo].toLowerCase()}.`);
+  if (S.fuel > 0) a.push(`⛽ Fuel prices are high for ${S.fuel} more day(s).`);
+  if (S.port > 0) a.push(`⚓ Port delays for ${S.port} more day(s).`);
+  if (S.comp) a.push(`🏷️ A rival is undercutting you for ${S.comp.days} day(s).`);
+  if (S.loan > 0 && 30 - dom() <= 3) a.push(`🏦 Loan payment due in ${30 - dom()} day(s).`);
+  $('alerts').innerHTML = a.slice(0, 7).map(x => `<div class="alert">${esc(x)}</div>`).join('');
+}
+function renderView() {
+  if (tab === 'map') renderMap(); else if (tab === 'biz') renderBiz(); else if (tab === 'staff') renderStaff();
+  else if (tab === 'bank') renderBank(); else if (tab === 'cal') renderCal(); else renderCom();
+}
+function switchTab(t) {
+  tab = t; mapSig = '';
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  document.querySelectorAll('.view').forEach(v => v.classList.add('hidden'));
+  $('v-' + t).classList.remove('hidden');
+  renderView();
+}
+
+/* ---- map: region -> city -> street ---- */
+function renderMap(force) {
+  const sig = [zoom, vc, S.day, S.wx, S.outlets.length, S.cur, S.cash > expandCost()].join('|');
+  if (sig === mapSig && !force) return; mapSig = sig;
+  const zb = `<div class="zoombar">${['region', 'city', 'street'].map(z => `<button class="btn ${zoom === z ? 'primary' : ''}" data-act="zoom" data-z="${z}">${z === 'region' ? '🗺️ Region' : z === 'city' ? '🏙️ City' : '🏪 Street'}</button>`).join('')}</div>`;
+  let h = zb;
+  if (zoom === 'region') {
+    h += '<div class="ph-map"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i><i class="blob b4"></i>' +
+      Object.keys(CITY).map(k => {
+        const c = CITY[k], n = S.outlets.filter(o => o.city === k).length;
+        return `<button class="pin ${n ? 'mine' : ''}" style="left:${c.pos[0]}%;top:${c.pos[1]}%" data-act="goCity" data-c="${k}">📍<b>${c.n}</b><small>${n ? n + ' shop(s)' : 'no shop yet'}</small></button>`;
+      }).join('') + `<span class="ferry">${stormActive() && S.storm.sig >= 2 ? '⛴️ Ferries cancelled' : '⛴️ Ferries running'}</span></div>`;
+    h += '<p class="note">Tap a city to zoom in. Open branches there once you have the cash.</p>';
+  } else if (zoom === 'city') {
+    const c = CITY[vc], f = festNow(vc, 0);
+    h += `<div class="panel"><h3>${c.n} ${f ? f.e + ' ' + f.n : ''}</h3><div class="districts">` + c.d.map((d, i) => {
+      const mine = S.outlets.filter(o => o.city === vc && o.dist === i);
+      const fi = f && f.fiesta && fiestaDist() === i;
+      return `<div class="dcard ${fi ? 'hot' : ''}"><b>${d.e} ${d.n}</b><small>${d.wood ? '🔥 Old wooden area: higher fire risk' : 'Concrete buildings'}</small>` +
+        (fi ? '<small>🎊 Fiesta this week</small>' : '') + `<div>${mine.map(o => BIZ[o.biz].e).join(' ') || '—'}</div>` +
+        `<button class="btn" data-act="build" data-c="${vc}" data-i="${i}">Open branch</button></div>`;
+    }).join('') + '</div>' +
+      `<label>New branch type <select data-chg="bpick">${Object.keys(BIZ).map(k => `<option value="${k}" ${k === bpick ? 'selected' : ''}>${BIZ[k].e} ${BIZ[k].n}</option>`).join('')}</select></label>` +
+      `<p class="note">Next branch costs ${peso(expandCost())} (${S.outlets.length} of 8 shops). A new city starts with fewer customers. Reach 5 cities for the Empire ending.</p>` +
+      `<div class="chips">${BUILDINGS.map(b => `<span>${b}</span>`).join('')}</div>` +
+      `<h4>Roads right now</h4><ul class="roads">${ROADS.map((r, i) => `<li>${r[0]} ${r[1]}: <b>${roadState(i)}</b></li>`).join('')}</ul></div>`;
+  } else {
+    const o = S.outlets.find(x => x.city === vc);
+    if (!o) h += `<div class="panel"><p>You have no shop in ${CITY[vc].n} yet. Open City view to build a branch.</p></div>`;
+    else {
+      const n = clamp(Math.round((o.last ? o.last.demand : 20) / 3), 3, 18), rain = S.wx === 'rain' || S.wx === 'typhoon';
+      const ppl = Array.from({length: n}, (_, i) => `<span class="person ${i % 2 ? 'rev' : ''}" style="--d:${ri(8, 18)}s;--dl:-${ri(0, 18)}s;bottom:${ri(4, 40)}px">${rain ? '☂️' : pick(['🚶', '🚶‍♀️', '🧑‍🎓', '👵', '🧑‍🌾'])}</span>`).join('');
+      h += `<div class="stage"><div class="sky"><span class="sun"></span></div><div class="rain"></div>` +
+        `<div class="skyline"><div class="bld"><span>🏬</span></div><div class="bld"><span>⛪</span></div><div class="bld you"><span>${BIZ[o.biz].e}</span><small>${esc(S.name)}'s</small></div><div class="bld"><span>🏘️</span></div></div>` +
+        `<div class="road"><span class="jeep">🚌</span><span class="jeep j2">🛺</span><span class="jeep j3 rushcar">🚗</span><span class="jeep j4 rushcar">🚕</span></div><div class="crowd">${ppl}</div>` +
+        `<div class="shout">${pick(SHOUTS)}</div></div>` +
+        `<p class="note">${STORY_TXT[S.story]} Crowds follow demand: festivals fill the street, rain empties it.</p>`;
+    }
+  }
+  $('mapbox').innerHTML = h;
+}
+function roadState(i) {
+  const st = S.storm, act = st && st.phase === 'active';
+  if (i === 0) return act && st.sig === 3 ? 'blocked' : 'fast, reliable';
+  if (i === 1) return S.wx === 'rain' || S.wx === 'typhoon' ? 'flooded, slow' : (S.road > 0 ? 'under repair' : 'slow');
+  if (i === 2) return act ? 'closed, storm surge' : 'scenic';
+  if (i === 3) return S.wx !== 'sunny' ? 'narrow, delayed' : 'open';
+  return act && st.sig >= 2 ? 'cancelled' : 'running';
+}
+
+/* ---- business ---- */
+function renderBiz() {
+  const o = cur(), b = BIZ[o.biz], sl = $('price');
+  $('bizhead').innerHTML = `<h2>${label(o)}</h2><label>Shop <select data-chg="outlet">${S.outlets.map((x, i) => `<option value="${i}" ${i === S.cur ? 'selected' : ''}>${label(x)}</option>`).join('')}</select></label>`;
+  sl.min = Math.ceil(b.cost * .8); sl.max = Math.round(refPrice(o) * 2.5);
+  if (document.activeElement !== sl) sl.value = o.price;
+  $('pv').textContent = o.price;
+  const sups = SUP.filter(s => !s.crop || b.crop);
+  if (!sups.some(s => s.id === S.sup)) S.sup = 'jun';
+  const L = o.last, hv = b.crop ? `${HARV[b.crop].n} is ${HARV[b.crop].m.includes(mon()) ? 'in season (cheap)' : 'off-season (pricey)'}.` : '';
+  $('bizbody').innerHTML =
+    `<p class="note">Stock ${o.stock} units. Cost ₱${unitCost(o)} each. Fair price about ${peso(refPrice(o))}. ${hv}</p>` +
+    `<label>Supplier <select data-chg="sup">${sups.map(s => `<option value="${s.id}" ${s.id === S.sup ? 'selected' : ''}>${s.n}</option>`).join('')}</select></label>` +
+    `<div class="btnrow">${[10, 30, 60].map(q => `<button class="btn" data-act="buy" data-q="${q}">Order ${q}</button>`).join('')}</div>` +
+    `<div class="btnrow"><button class="btn ${o.ins ? 'primary' : ''}" data-act="up" data-k="ins">🛡️ Insurance ${o.ins ? 'ON' : 'off'} (₱300/month, covers fire and storms)</button>` +
+    `<button class="btn ${o.gen ? 'primary' : ''}" data-act="up" data-k="gen">${o.gen ? '⚡ Generator owned' : '⚡ Buy generator (₱2,500)'}</button>` +
+    `<button class="btn ${o.solar ? 'primary' : ''}" data-act="up" data-k="solar">${o.solar ? '☀️ Solar installed' : '☀️ Install solar (₱6,000)'}</button>` +
+    `<button class="btn ${o.auto ? 'primary' : ''}" data-act="up" data-k="auto">🔁 Auto-restock ${o.auto ? 'ON' : 'off'} (+20%)</button></div>` +
+    (S.outlets.length > 1 ? `<div class="btnrow"><button class="btn" data-act="sell">Close this branch (get ${peso(3000)})</button></div>` : '') +
+    (L ? `<p class="note"><b>Last day:</b> sold ${L.sold} of ${L.demand} wanted, spoiled ${L.spoil}, income ${peso(L.rev)}, costs ${peso(L.exp)}, net <b>${peso(L.net)}</b>. ${esc(L.note)}</p>` +
+      `<div class="bars">${L.slots.map((v, i) => `<div><i style="height:${Math.min(100, v * 6)}%"></i><small>${SLOTS[i].slice(0, 3)}</small></div>`).join('')}</div>` : '') +
+    `<div class="meters"><div>💰 Net today <b>${peso(S.lastNet)}</b></div><div>⭐ Reputation <b>${Math.round(S.rep)}</b></div><div>🤝 Community <b>${Math.round(S.com)}</b></div></div>`;
+}
+
+/* ---- staff ---- */
+function renderStaff() {
+  const o = cur();
+  let h = `<h2>Staff at ${label(o)}</h2><p class="note">Staff add capacity, get sick, ask for raises and quit if underpaid. Up to 3 per shop.</p><ul class="list">` +
+    (o.staff.map(s => `<li>👤 <b>${esc(s.name)}</b>, ${s.role}, skill ${s.skill}/5, ${peso(s.wage)}/day ${s.sick > 0 ? '🤒 sick ' + s.sick + 'd' : ''}${bar(s.mood)}<small>Mood ${Math.round(s.mood)}</small>` +
+      `<div class="btnrow"><button class="btn" data-act="raise" data-s="${s.id}">Give 10% raise</button><button class="btn" data-act="dismiss" data-s="${s.id}">Let go</button></div></li>`).join('') || '<li>No staff yet. You are doing everything yourself.</li>') + '</ul>';
+  if (o.staff.length < 3) h += '<h3>Hire</h3><div class="btnrow">' + Object.keys(ROLES).map(r => `<button class="btn" data-act="hire" data-r="${r}">${r}: ${peso(wageFor(r, 1))}/day<small>${ROLES[r].d}</small></button>`).join('') + '</div>';
+  $('staffbox').innerHTML = h;
+}
+
+/* ---- bank ---- */
+function renderBank() {
+  const avail = Math.max(0, loanLimit() - S.loan);
+  $('bankbox').innerHTML = `<h2>🏦 Bank</h2><p>Credit score <b>${S.credit}</b>. Loan limit ${peso(loanLimit())}. Interest ${Math.round(loanRate() * 100)}% a month. Loan owed <b>${peso(S.loan)}</b>.</p>` + bar((S.credit - 300) / 5.5) +
+    `<p class="note">The minimum payment is taken on day 30 of each month. Paying on time raises your score and limit. Missing it hurts both and your reputation.</p>` +
+    `<div class="btnrow">${[2000, 5000, 10000].map(x => `<button class="btn" data-act="borrow" data-a="${x}" ${x > avail ? 'disabled' : ''}>Borrow ${peso(x)}</button>`).join('')}</div>` +
+    `<div class="btnrow"><button class="btn" data-act="repay" data-a="1000" ${S.loan <= 0 ? 'disabled' : ''}>Repay ₱1,000</button><button class="btn" data-act="repay" data-a="all" ${S.loan <= 0 ? 'disabled' : ''}>Repay all</button></div>`;
+}
+
+/* ---- calendar ---- */
+function renderCal() {
+  const cities = [...new Set(S.outlets.map(o => o.city))], rows = [];
+  for (let off = 0; off < 90; off++) cities.forEach(city => {
+    const f = festNow(city, off);
+    if (f && (off === 0 || !festNow(city, off - 1) || (f.fiesta && dateAt(off).d === 1))) rows.push(`<li>${f.e} <b>${f.n}</b> in ${CITY[city].n}, ${off === 0 ? 'happening now' : 'in ' + off + ' day(s)'}<small>${f.txt}</small></li>`);
+  });
+  $('calbox').innerHTML = `<h2>Coming up</h2><ul class="list">${rows.join('') || '<li>No festivals in the next three months.</li>'}</ul>` +
+    `<h3>Harvest seasons</h3><ul class="list">${Object.keys(HARV).map(k => `<li>🌾 <b>${HARV[k].n}</b>: ${HARV[k].m.slice().sort((a, b) => a - b).map(m => MON[m]).join(', ')}<small>Cost falls 35% in season, rises 20% off-season.</small></li>`).join('')}</ul>` +
+    `<h3>Tourist peaks</h3><ul class="list">${Object.keys(CITY).map(k => `<li>🧳 <b>${CITY[k].n}</b>: ${CITY[k].peak.slice().sort((a, b) => a - b).map(m => MON[m]).join(', ')}</li>`).join('')}</ul>` +
+    `<h3>Typhoon season</h3><p>June to November. Signals come in three levels with 2 days of warning, then active days, then 3 days of aftermath.</p>`;
+}
+
+/* ---- community ---- */
+function renderCom() {
+  const can = S.favor > 0 && crisis();
+  $('combox').innerHTML = `<h2>Barangay and neighbors</h2><p>Reputation tier: <b>${tier()}</b>. Community standing ${Math.round(S.com)}. Utang na loob favors: <b>${S.favor}</b>.</p>` +
+    `<ul class="list">${NPCS.map((n, i) => `<li>${n[0]} <b>${n[1]}</b>${bar(S.npc[i])}<small>${n[2]}</small></li>`).join('')}<li>🤝 <b>Community standing</b>${bar(S.com)}</li></ul>` +
+    `<div class="btnrow"><button class="btn" data-act="sponsor">🎊 Sponsor the fiesta (₱2,000)<small>+rep, +community, +1 favor</small></button></div>` +
+    `<h3>Call in a favor ${can ? '' : '(needs a crisis and 1 favor)'}</h3><div class="btnrow">` +
+    ['crew:Barangay volunteers rebuild everything', 'cash:Neighbors lend ₱5,000 interest-free', 'stock:Supplier delivers 60 stock free'].map(x => { const [k, t] = x.split(':'); return `<button class="btn" data-act="favor" data-k="${k}" ${can ? '' : 'disabled'}>${t}</button>`; }).join('') +
+    `</div><h3>Barangay news</h3><ul class="list">${S.news.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`;
+}
+
+/* ============================== actions ============================== */
+function toast(t) { $('msg').textContent = t; clearTimeout(toastT); toastT = setTimeout(() => { $('msg').textContent = ''; }, 3000); }
+const ACT = {
+  newgame: () => newGame(),
+  loadgame: () => loadGame(),
+  restart: () => location.reload(),
+  tab: d => switchTab(d.t),
+  zoom: d => { zoom = d.z; renderMap(true); },
+  goCity: d => { vc = d.c; zoom = 'city'; renderMap(true); },
+  play: () => (timer ? pause() : play()),
+  step: () => { if (curEv) return; ph = 3; tick(); },
+  save: () => saveGame(false),
+  choose: d => choose(+d.i),
+  closeModal: () => closeModal(),
+  build: d => {
+    const cost = expandCost();
+    if (S.outlets.length >= 8) return toast('You can run at most 8 shops.');
+    if (S.cash < cost) return toast(`Not enough cash. A branch costs ${peso(cost)}.`);
+    S.cash -= cost; S.outlets.push(mkOutlet(d.c, bpick, +d.i, 0));
+    say(`Opened a ${BIZ[bpick].n} in ${CITY[d.c].d[+d.i].n}, ${CITY[d.c].n}.`);
+    S.cur = S.outlets.length - 1; toast('New branch open!'); mapSig = ''; renderAll();
+  },
+  sell: () => {
+    if (S.outlets.length < 2) return;
+    const o = cur(); S.cash += 3000; S.outlets = S.outlets.filter(x => x !== o); S.orders = S.orders.filter(r => r.o !== o.id); S.cur = 0;
+    say(`Closed ${BIZ[o.biz].n} in ${CITY[o.city].n}.`); gain(-2, -3); vc = cur().city; renderAll();
+  },
+  buy: d => {
+    const o = cur(), sup = SUP.find(s => s.id === S.sup), q = +d.q;
+    let u = unitCost(o) * sup.c; if (S.npc[2] >= 60 && sup.id !== 'mkt') u *= .95;
+    const cost = Math.round(q * u);
+    if (S.cash < cost) return toast('Not enough cash.');
+    S.cash -= cost;
+    if (sup.delay === 0) { add(o, q); toast(`Bought ${q} for ${peso(cost)}.`); }
+    else {
+      let delay = sup.delay + (Math.random() < sup.late ? 2 : 0);
+      if (o.staff.some(s => s.role === 'Rider' && s.sick <= 0)) delay = Math.max(0, delay - 1);
+      if (S.road > 0) delay += 2;
+      S.orders.push({o: o.id, q, arr: S.day + delay, skip: !!(sup.skip && Math.random() < sup.skip), cost});
+      S.npc[2] += 1.5; toast(`Ordered ${q}. Arrives in about ${delay || 'less than 1'} day(s).`);
+    }
+    renderAll();
+  },
+  up: d => {
+    const o = cur(), k = d.k;
+    if (k === 'ins') o.ins = !o.ins;
+    else if (k === 'auto') o.auto = !o.auto;
+    else { const cost = k === 'gen' ? 2500 : 6000; if (o[k]) return; if (S.cash < cost) return toast('Not enough cash.'); S.cash -= cost; o[k] = true; }
+    renderAll();
+  },
+  hire: d => {
+    const o = cur(); if (o.staff.length >= 3) return;
+    o.staff.push({id: S.nid++, name: pick(STAFF_NAMES), role: d.r, skill: 1, wage: wageFor(d.r, 1), mood: 70, sick: 0, days: 0});
+    toast('Hired!'); renderAll();
+  },
+  raise: d => { const s = cur().staff.find(x => x.id === +d.s); if (s) { s.wage = Math.round(s.wage * 1.1); s.mood += 12; renderAll(); } },
+  dismiss: d => { const o = cur(); o.staff = o.staff.filter(x => x.id !== +d.s); gain(0, -1); renderAll(); },
+  borrow: d => { const a = +d.a; if (a > loanLimit() - S.loan) return; S.cash += a; S.loan += a; renderAll(); },
+  repay: d => {
+    const a = d.a === 'all' ? S.loan : Math.min(+d.a, S.loan);
+    if (S.cash < a) return toast('Not enough cash.');
+    S.cash -= a; S.loan -= a; if (S.loan <= 0) { S.loan = 0; S.credit += 10; } renderAll();
+  },
+  sponsor: () => { if (S.cash < 2000) return toast('Not enough cash.'); S.cash -= 2000; gain(6, 8, 1); S.npc[3] += 8; say('You sponsored the barangay fiesta. Everyone saw your banner!'); renderAll(); },
+  favor: d => {
+    if (S.favor < 1 || !crisis()) return;
+    S.favor--;
+    if (d.k === 'crew') S.outlets.forEach(o => { o.closed = 0; });
+    else if (d.k === 'cash') S.cash += 5000;
+    else add(cur(), 60);
+    gain(0, 2); say('You called in a favor (utang na loob). The barangay came through.'); renderAll();
+  }
+};
+document.addEventListener('click', e => {
+  const t = e.target.closest ? e.target.closest('[data-act]') : null;
+  if (t && ACT[t.dataset.act]) ACT[t.dataset.act](t.dataset, t);
+});
+document.addEventListener('change', e => {
+  const t = e.target.closest ? e.target.closest('[data-chg]') : null; if (!t || !S) return;
+  const k = t.dataset.chg;
+  if (k === 'outlet') { S.cur = +t.value; vc = cur().city; renderAll(); }
+  else if (k === 'sup') { S.sup = t.value; }
+  else if (k === 'bpick') { bpick = t.value; }
+});
+$('price').addEventListener('input', e => { if (!S) return; cur().price = +e.target.value; $('pv').textContent = cur().price; });
+
+/* ============================== clock ============================== */
+function pause() { clearInterval(timer); timer = null; $('play').textContent = '▶ Play'; }
+function play() { if (curEv || !S || S.done) return; pause(); $('play').textContent = '⏸ Pause'; timer = setInterval(tick, +$('speed').value); }
+function tick() {
+  if (!S || S.done || curEv) return;
+  ph = (ph + 1) % 4;
+  document.body.className = document.body.className.replace(/phase\d/, 'phase' + ph);
+  if (ph === 0) dayEnd(); else renderHUD();
+}
+$('speed').addEventListener('change', () => { if (timer) play(); });
+
+/* ============================== server I/O ============================== */
+async function api(path, opt) {
+  const r = await fetch(path, opt);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+async function saveGame(silent) {
+  try {
+    const slot = $('saveslot').value;
+    await api('/api/save?slot=' + slot, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(S)});
+    if (!silent) toast('Saved to slot ' + slot + ' ✓');
+  } catch (err) { if (!silent) toast('Save failed. Is the server running?'); }
+}
+async function loadGame() {
+  try {
+    const r = await api('/api/load?slot=' + $('slotsel').value);
+    if (!r || r.v !== 3) return alert('No compatible save in that slot.');
+    S = r; start();
+  } catch (err) { alert('Could not load. Is the server running?'); }
+}
+async function refreshStart() {
+  try {
+    const slots = await api('/api/slots');
+    $('slotsel').innerHTML = slots.map(s => `<option value="${s.slot}">Slot ${s.slot}: ${s.empty ? 'empty' : esc(s.name) + ', day ' + s.day + ', ' + peso(s.cash)}</option>`).join('');
+    const sc = await api('/api/scores');
+    $('scores').innerHTML = sc.length ? sc.map(x => `<li>${esc(x.name)}: ${x.score.toLocaleString('en-US')} (${esc(x.ending)})</li>`).join('') : '<li>No finished games yet.</li>';
+  } catch (err) {
+    $('slotsel').innerHTML = '<option value="1">Slot 1</option><option value="2">Slot 2</option><option value="3">Slot 3</option>';
+    $('scores').innerHTML = '<li>Scores appear when the server is running.</li>';
+  }
+}
+(function init() {
+  Object.keys(BIZ).forEach(k => { $('biz').innerHTML += `<option value="${k}">${BIZ[k].e} ${BIZ[k].n}</option>`; });
+  Object.keys(CITY).forEach(k => { $('city').innerHTML += `<option value="${k}">${CITY[k].n}</option>`; });
+  refreshStart();
+})();
+</script>
+</body>
+</html>
