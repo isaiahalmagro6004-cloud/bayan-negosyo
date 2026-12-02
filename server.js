@@ -18,7 +18,7 @@ const zlib = require('zlib');
 const crypto = require('crypto');
 
 const PORT = Number(process.env.PORT) || 3000;
-const HOST = process.env.HOST || '127.0.0.1';
+const HOST = process.env.HOST || '0.0.0.0'; // 0.0.0.0 is required on Render/Railway/Docker
 const ROOT = __dirname;
 const DATA = path.join(ROOT, 'data');
 const MAX_BODY = 1024 * 1024;       // 1 MB per request body
@@ -348,7 +348,7 @@ ensureDataDir();
 server.listen(PORT, HOST, () => {
   console.log('==========================================');
   console.log(' Bayan Negosyo: Philippine Tycoon');
-  console.log(` Open http://localhost:${PORT} in your browser`);
+  console.log(` Listening on ${HOST}:${PORT} (local: http://localhost:${PORT})`);
   console.log(' Saves and scores live in the ./data folder');
   console.log('==========================================');
 });
