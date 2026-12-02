@@ -92,13 +92,13 @@ const PHN = ['🌅 Morning','☀️ Midday','🌇 Evening','🌙 Night'];
 const WXN = {sunny:'☀️ Sunny', cloudy:'⛅ Cloudy', rain:'🌧️ Rain', typhoon:'🌀 Typhoon'};
 
 const BIZ = {
-  sari:  {n:'Sari-Sari Store', e:'🏪', base:34, cost:12, price:18, perish:.04, cash:8000,  cap:120, crop:'coconut', w:[.2,.2,.2,.3,.1]},
+  sari:  {n:'Sari-Sari Store', e:'🏪', base:46, cost:12, price:21, perish:.04, cash:8000,  cap:140, crop:'coconut', w:[.2,.2,.2,.3,.1]},
   carin: {n:'Carinderia',      e:'🍲', base:30, cost:28, price:48, perish:1,   cash:8000,  cap:80,  crop:'seafood', w:[.2,.4,.1,.25,.05]},
-  stall: {n:'Market Stall',    e:'🥭', base:38, cost:20, price:34, perish:.5,  cash:7000,  cap:100, crop:'mango',   w:[.35,.3,.2,.1,.05]},
-  bakery:{n:'Bakery',          e:'🍞', base:36, cost:9,  price:15, perish:1,   cash:8500,  cap:140, crop:'rice',    w:[.55,.15,.1,.18,.02]},
+  stall: {n:'Market Stall',    e:'🥭', base:38, cost:20, price:36, perish:.5,  cash:7000,  cap:100, crop:'mango',   w:[.35,.3,.2,.1,.05]},
+  bakery:{n:'Bakery',          e:'🍞', base:50, cost:9,  price:17, perish:1,   cash:8500,  cap:160, crop:'rice',    w:[.55,.15,.1,.18,.02]},
   souv:  {n:'Souvenir Shop',   e:'🏺', base:16, cost:60, price:130,perish:0,   cash:9000,  cap:60,  tourist:1, imp:1, w:[.1,.3,.35,.2,.05]},
-  rice:  {n:'Rice Retailer',   e:'🌾', base:26, cost:46, price:58, perish:0,   cash:12000, cap:200, crop:'rice',    w:[.25,.2,.2,.3,.05]},
-  cafe:  {n:'Internet Cafe',   e:'💻', base:24, cost:8,  price:20, perish:0,   cash:10000, cap:120, power:1, imp:1,   w:[.1,.2,.35,.25,.1]}
+  rice:  {n:'Rice Retailer',   e:'🌾', base:30, cost:46, price:74, perish:0,   cash:12000, cap:200, crop:'rice',    w:[.25,.2,.2,.3,.05]},
+  cafe:  {n:'Internet Cafe',   e:'💻', base:28, cost:8,  price:20, perish:0,   cash:10000, cap:120, power:1, imp:1,   w:[.1,.2,.35,.25,.1]}
 };
 const HARV = {
   coconut:{n:'Coconut', m:[5,6,7]}, seafood:{n:'Seafood', m:[10,11,0,1]},
@@ -173,7 +173,7 @@ function festMult(o, off = 0) {
 }
 function harvest(biz, m) {
   const k = BIZ[biz].crop;
-  return !k ? 1 : (HARV[k].m.includes(m) ? .65 : 1.2);
+  return !k ? 1 : (HARV[k].m.includes(m) ? .7 : 1.1);
 }
 function unitCost(o) {
   const b = BIZ[o.biz], c = CITY[o.city], m = mon();
@@ -696,7 +696,7 @@ function renderCal() {
     if (f && (off === 0 || !festNow(city, off - 1) || (f.fiesta && dateAt(off).d === 1))) rows.push(`<li>${f.e} <b>${f.n}</b> in ${CITY[city].n}, ${off === 0 ? 'happening now' : 'in ' + off + ' day(s)'}<small>${f.txt}</small></li>`);
   });
   $('calbox').innerHTML = `<h2>Coming up</h2><ul class="list">${rows.join('') || '<li>No festivals in the next three months.</li>'}</ul>` +
-    `<h3>Harvest seasons</h3><ul class="list">${Object.keys(HARV).map(k => `<li>🌾 <b>${HARV[k].n}</b>: ${HARV[k].m.slice().sort((a, b) => a - b).map(m => MON[m]).join(', ')}<small>Cost falls 35% in season, rises 20% off-season.</small></li>`).join('')}</ul>` +
+    `<h3>Harvest seasons</h3><ul class="list">${Object.keys(HARV).map(k => `<li>🌾 <b>${HARV[k].n}</b>: ${HARV[k].m.slice().sort((a, b) => a - b).map(m => MON[m]).join(', ')}<small>Cost falls 30% in season, rises 10% off-season.</small></li>`).join('')}</ul>` +
     `<h3>Tourist peaks</h3><ul class="list">${Object.keys(CITY).map(k => `<li>🧳 <b>${CITY[k].n}</b>: ${CITY[k].peak.slice().sort((a, b) => a - b).map(m => MON[m]).join(', ')}</li>`).join('')}</ul>` +
     `<h3>Typhoon season</h3><p>June to November. Signals come in three levels with 2 days of warning, then active days, then 3 days of aftermath.</p>`;
 }
